@@ -703,7 +703,7 @@ mod system {
             };
             let pages = super::sequence(count, options);
             let first = match (&picture, &document, pages.first()) {
-                (Some(picture), ..) => picture.dimensions(),
+                (Some(picture), _, Some(_)) => picture.dimensions(),
                 (_, Some(document), Some(Some(index))) => {
                     page_size(&document.GetPage(*index).map_err(said)?)?
                 }
@@ -1374,6 +1374,34 @@ mod tests {
             Ok(true)
         );
         let sheet = wait(&grey, 1);
+        // On paper other than the printer's usual.
+        let papers = system::abilities(TO_FILE).papers;
+        let usual = papers.iter().find(|paper| paper.default).unwrap();
+        let other = papers
+            .iter()
+            .find(|paper| paper.size.0.abs_diff(usual.size.0) > 200)
+            .unwrap();
+        let small = folder.path().join("paper.pdf");
+        let options_there = Options {
+            paper: Some(other.id.clone()),
+            orientation: Orientation::Portrait,
+            ..Default::default()
+        };
+        assert_eq!(
+            system::print(&photo, Kind::Picture, TO_FILE, &options_there, Some(&small)),
+            Ok(true)
+        );
+        wait(&small, 1);
+        let size = system::pdf_page(&small, 0)
+            .unwrap()
+            .1
+            .unwrap()
+            .size
+            .unwrap();
+        assert!(
+            size.0.abs_diff(other.size.0) < 30 && size.1.abs_diff(other.size.1) < 30,
+            "{size:?} on {other:?}"
+        );
         assert!(sheet.width() > sheet.height());
         let [r, g, b] = sheet.get_pixel(sheet.width() / 2, sheet.height() / 4).0;
         assert!(r.abs_diff(g) < 12 && g.abs_diff(b) < 12, "{r} {g} {b}");
