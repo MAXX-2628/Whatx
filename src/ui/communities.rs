@@ -930,7 +930,7 @@ fn overview(app: &mut App, ui: &mut egui::Ui) {
         .cloned();
 
     let Some(community) = selected else {
-        widgets::empty_state(
+        widgets::empty_pane(
             ui,
             &palette,
             Icon::Users,

@@ -2326,7 +2326,6 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                     {
                         app.actions.push(Action::SetShortcutHints(false));
                     }
-                    theme::text(ui, &hint, theme::regular(11.0), palette.dim);
                     // Open the shortcut list without consuming typed `?`.
                     ui.with_layout(super::mirror::end_to_start(app.locale.rtl(), Align::Center), |ui| {
                         if theme::icon_button(
@@ -2342,6 +2341,24 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         {
                             app.actions.push(Action::ShowDialog(Dialog::Shortcuts));
                         }
+                        // In what the button leaves: a narrow pane cuts the
+                        // hint short rather than running it under the button.
+                        let start = super::mirror::start_to_end(app.locale.rtl(), Align::Center);
+                        ui.with_layout(start, |ui| {
+                            let hint = ui.add(
+                                crate::bidi::label_widget(
+                                    ui,
+                                    egui::RichText::new(hint)
+                                        .font(theme::regular(11.0))
+                                        .color(palette.dim),
+                                    egui::TextWrapMode::Truncate,
+                                )
+                                .selectable(false),
+                            );
+                            ui.ctx().data_mut(|data| {
+                                data.insert_temp(shortcut_hint_id(), hint.rect);
+                            });
+                        });
                     });
                 });
             }
@@ -2401,6 +2418,11 @@ pub(crate) fn composer_id() -> egui::Id {
 /// layout tests.
 pub(crate) fn composer_text_id() -> egui::Id {
     egui::Id::unique("composer-text-rect")
+}
+
+/// Where the shortcut hint under the composer was drawn, for layout tests.
+pub(crate) fn shortcut_hint_id() -> egui::Id {
+    egui::Id::unique("shortcut-hint")
 }
 
 /// Where the composer's rounded field was drawn, for layout tests.

@@ -2481,12 +2481,13 @@ fn device_picker(ui: &mut egui::Ui, app: &mut App, kind: DeviceKind) {
 }
 
 /// Where a combo box's own-painted choice goes: at the reading start of
-/// `rect`, clear of the arrow at the end.
+/// `rect`, as far in as egui puts its own, clear of the arrow at the end.
 fn combo_text_pos(ui: &egui::Ui, rect: egui::Rect, size: egui::Vec2) -> egui::Pos2 {
+    let padding = ui.spacing().button_padding.x;
     let x = if super::mirror::rtl(ui.ctx()) {
-        rect.right() - 8.0 - size.x
+        rect.right() - padding - size.x
     } else {
-        rect.left() + 8.0
+        rect.left() + padding
     };
     egui::pos2(x, rect.center().y - size.y / 2.0)
 }

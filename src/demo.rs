@@ -31030,6 +31030,65 @@ mod tests {
         }
     }
 
+    /// The hint under the composer is cut short in a narrow pane, clear of
+    /// the button that opens the shortcut list.
+    #[test]
+    fn the_shortcut_hint_never_runs_under_its_button() {
+        for locale in [crate::i18n::Locale::English, crate::i18n::Locale::Arabic] {
+            for width in [480.0, 900.0, 1200.0] {
+                let mut app = app();
+                let ctx = egui::Context::default();
+                app.attach(&ctx);
+                app.locale = locale;
+                for _ in 0..4 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 780.0),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+                    output.textures_delta.clear();
+                }
+                let hint = ctx
+                    .data(|data| {
+                        data.get_temp::<egui::Rect>(crate::ui::conversation::shortcut_hint_id())
+                    })
+                    .expect("the hint is drawn");
+                let name = crate::i18n::gettext(locale, "All shortcuts ({})")
+                    .replace("{}", &crate::ui::keys::label("Ctrl+/"));
+                let button = crate::ui::focus::named_button(&ctx, &name)
+                    .and_then(|id| ctx.read_response(id))
+                    .expect("the button is drawn")
+                    .rect;
+                assert!(
+                    !hint.intersects(button),
+                    "{locale:?} {width}: {hint:?} {button:?}"
+                );
+                assert!(hint.width() > 40.0, "{locale:?} {width}: {hint:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn poll_answers_are_all_as_wide() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("poll-create"));
+        for _ in 0..4 {
+            frame_sized(&mut app, &ctx, 780.0, Vec::new());
+        }
+        let field = |index| {
+            ctx.data(|data| data.get_temp::<egui::Rect>(crate::ui::polls::poll_answer_id(index)))
+                .expect("the answer is drawn")
+        };
+        for index in 1..app.poll_draft.options.len() {
+            assert_eq!(field(index).x_range(), field(0).x_range(), "answer {index}");
+        }
+    }
+
     /// A reply strip sits right on the composer it belongs to.
     #[test]
     fn the_reply_strip_sits_close_above_the_composer() {

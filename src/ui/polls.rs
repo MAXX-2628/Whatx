@@ -7,6 +7,14 @@ use crate::model::{Action, Content, Message, PollState};
 use crate::theme::{self, Icon, Palette};
 use egui::{Align, Layout, Sense, Stroke, pos2, vec2};
 
+/// Room for the button that removes an answer, beside its field.
+const REMOVE_WIDTH: f32 = 36.0;
+
+/// Where an answer's field was drawn in the poll composer, for layout tests.
+pub(crate) fn poll_answer_id(index: usize) -> egui::Id {
+    egui::Id::unique(("poll-answer-field", index))
+}
+
 pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
     let palette = app.palette;
     let locale = app.locale;
@@ -80,9 +88,12 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
                 let mut answer_layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
                     crate::bidi::layout_field(ui, text.as_str(), &answer_format)
                 };
+                // Measured once: a row wider than the list would widen the
+                // list, and with it each row after it. The button takes its
+                // icon, its padding and the gap before it.
+                let width = (ui.available_width() - REMOVE_WIDTH).max(100.0);
                 for (index, answer) in app.poll_draft.options.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
-                        let width = (ui.available_width() - 32.0).max(100.0);
                         let answer_align = if crate::bidi::base_rtl(answer) {
                             Align::RIGHT
                         } else {
@@ -90,7 +101,7 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
                         };
                         let answer_hint = crate::i18n::gettext(locale, "Answer {index}")
                             .replace("{index}", &(index + 1).to_string());
-                        ui.add(
+                        let field = ui.add(
                             widgets::one_line(answer)
                                 .id_salt(("poll-answer", index))
                                 .bidi_hint_text(ui, answer_hint.as_str(), theme::regular(14.0))
@@ -99,8 +110,11 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
                                 .desired_width(width)
                                 .align(egui::Align2([answer_align, egui::Align::Center]))
                                 .layouter(&mut answer_layouter),
-                        )
-                        .bidi_hint(&answer_hint);
+                        );
+                        ui.ctx().data_mut(|data| {
+                            data.insert_temp(poll_answer_id(index), field.rect);
+                        });
+                        field.bidi_hint(&answer_hint);
                         if removable
                             && theme::icon_button(
                                 ui,

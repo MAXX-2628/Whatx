@@ -1241,6 +1241,13 @@ pub fn empty_state(ui: &mut Ui, palette: &Palette, icon: Icon, title: &str, body
     });
 }
 
+/// An [`empty_state`] in the middle of a whole pane, not under a list's header.
+pub fn empty_pane(ui: &mut Ui, palette: &Palette, icon: Icon, title: &str, body: &str) {
+    // Half of what it draws, with the room it leaves above itself.
+    ui.add_space((ui.available_height() / 2.0 - 95.0).max(0.0));
+    empty_state(ui, palette, icon, title, body);
+}
+
 /// Where the ink of `galley`'s first row centres, from its top: halfway
 /// between its first glyph's top and its second's bottom. Laid out from "Hy",
 /// that is the span from a capital's top to a descender's bottom, which reads

@@ -342,7 +342,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         viewer(app, ui, &sender);
     } else {
         let palette = app.palette;
-        widgets::empty_state(
+        widgets::empty_pane(
             ui,
             &palette,
             Icon::CircleDashed,
