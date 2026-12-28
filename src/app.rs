@@ -632,11 +632,17 @@ pub struct PrintRequest {
     pub path: PathBuf,
     /// `None` while the file is being read.
     pub plan: Option<crate::printing::Plan>,
-    /// The first page on the GPU, made by the window when it first draws it.
-    pub page: Option<egui::TextureHandle>,
+    /// The page to look at, counted from 0.
+    pub shown: u32,
+    /// The last page drawn, and which one it is.
+    pub page: Option<(u32, crate::printing::Page)>,
+    /// That page on the GPU, in colour or not, made by the window.
+    pub texture: Option<((u32, bool), egui::TextureHandle)>,
     /// `None` where there is no printer.
     pub printer: Option<String>,
-    pub copies: u16,
+    /// `None` until the printer has answered.
+    pub abilities: Option<crate::printing::Abilities>,
+    pub options: crate::printing::Options,
 }
 
 impl PrintRequest {
@@ -644,26 +650,42 @@ impl PrintRequest {
         Self {
             path,
             plan: None,
+            shown: 0,
             page: None,
+            texture: None,
             printer: None,
-            copies: 1,
+            abilities: None,
+            options: Default::default(),
         }
     }
 
-    /// Takes the plan, and offers the printer used `last`, else the default.
-    pub(crate) fn ready(&mut self, plan: crate::printing::Plan, last: Option<&str>) {
+    /// Takes the plan. The printer used `last` is offered with the choices
+    /// made for it, else the default one.
+    pub(crate) fn ready(
+        &mut self,
+        mut plan: crate::printing::Plan,
+        last: Option<&(String, crate::printing::Options)>,
+    ) {
         if let crate::printing::Plan::Pages {
-            printers: Some(printers),
-            ..
-        } = &plan
+            first, printers, ..
+        } = &mut plan
         {
-            self.printer = printers
-                .iter()
-                .find(|printer| Some(printer.name.as_str()) == last)
-                .or_else(|| printers.first())
-                .map(|printer| printer.name.clone());
+            self.page = first.take().map(|page| (0, page));
+            let printers = printers.as_deref().unwrap_or_default();
+            let last = last.filter(|(name, _)| printers.iter().any(|p| p.name == *name));
+            if let Some((name, options)) = last {
+                self.printer = Some(name.clone());
+                self.options = options.clone();
+            } else {
+                self.printer = printers.first().map(|printer| printer.name.clone());
+            }
         }
         self.plan = Some(plan);
+    }
+
+    pub(crate) fn describe(&mut self, abilities: crate::printing::Abilities) {
+        self.options.suit(&abilities);
+        self.abilities = Some(abilities);
     }
 }
 
@@ -831,8 +853,9 @@ pub struct App {
     pub(crate) receipts_watch: Option<(ChatId, String)>,
     /// The file in the print window, and what is chosen there.
     pub print: Option<PrintRequest>,
-    /// The printer last used, offered first until ZapFast quits.
-    last_printer: Option<String>,
+    /// The printer last used and the choices made for it, offered again until
+    /// ZapFast quits.
+    last_print: Option<(String, crate::printing::Options)>,
     /// The group invite link being previewed or joined.
     pub invite: Option<crate::model::GroupInvite>,
     /// Where the unread messages began when the open chat was opened.
@@ -2113,7 +2136,7 @@ impl App {
             message_receipts: None,
             receipts_watch: None,
             print: None,
-            last_printer: None,
+            last_print: None,
             invite: None,
             unread_divider: None,
             selection: None,
@@ -6452,7 +6475,25 @@ impl App {
             Event::PrintReady { path, plan } => {
                 // The window may be closed, or show another file, by now.
                 if let Some(request) = self.print.as_mut().filter(|print| print.path == path) {
-                    request.ready(plan, self.last_printer.as_deref());
+                    request.ready(plan, self.last_print.as_ref());
+                    if let Some(printer) = request.printer.clone() {
+                        self.backend.send(Command::DescribePrinter(printer));
+                    }
+                }
+            }
+            Event::PrinterReady { printer, abilities } => {
+                if let Some(request) = &mut self.print
+                    && request.printer.as_ref() == Some(&printer)
+                {
+                    request.describe(abilities);
+                }
+            }
+            Event::PrintPageReady { path, index, page } => {
+                if let Some(request) = &mut self.print
+                    && request.path == path
+                    && request.shown == index
+                {
+                    request.page = Some((index, page));
                 }
             }
             Event::Info(message) => self.toast(message),
@@ -10478,6 +10519,37 @@ impl App {
                 self.backend.send(Command::PreparePrint(path.clone()));
                 self.dialog = Some(Dialog::Print { chat, path, name });
             }
+            Action::PickPrinter(printer) => {
+                if let Some(request) = &mut self.print
+                    && request.printer.as_ref() != Some(&printer)
+                {
+                    request.printer = Some(printer.clone());
+                    // Paper is named by each printer in its own way, and grey
+                    // was no choice if the last one had no colour to offer.
+                    let last = request.abilities.take();
+                    request.options.paper = None;
+                    if last.is_some_and(|last| !last.colour) {
+                        request.options.colour = true;
+                    }
+                    self.backend.send(Command::DescribePrinter(printer));
+                }
+            }
+            Action::ShowPrintPage(index) => {
+                if let Some(request) = &mut self.print
+                    && matches!(
+                        request.plan,
+                        Some(crate::printing::Plan::Pages { count: Some(count), .. }) if index < count
+                    )
+                    && request.shown != index
+                {
+                    request.shown = index;
+                    if request.options.only.is_some() {
+                        request.options.only = Some(index);
+                    }
+                    let path = request.path.clone();
+                    self.backend.send(Command::DrawPrintPage { path, index });
+                }
+            }
             Action::StartPrint => {
                 self.dialog = None;
                 let Some(request) = self.print.take() else {
@@ -10488,11 +10560,16 @@ impl App {
                         let Some(printer) = request.printer else {
                             return;
                         };
-                        self.last_printer = Some(printer.clone());
+                        let again = crate::printing::Options {
+                            copies: 1,
+                            only: None,
+                            ..request.options.clone()
+                        };
+                        self.last_print = Some((printer.clone(), again));
                         self.backend.send(Command::PrintPages {
                             path: request.path,
                             printer,
-                            copies: request.copies,
+                            options: request.options,
                         });
                     }
                     Some(crate::printing::Plan::Elsewhere) => {
@@ -24378,16 +24455,46 @@ mod tests {
             },
             true,
         );
-        let request = app.print.as_mut().unwrap();
-        assert_eq!(request.printer.as_deref(), Some("Office"));
-        request.printer = Some("Attic".into());
-        request.copies = 3;
+        assert!(
+            matches!(commands.try_recv(), Ok(Command::DescribePrinter(name)) if name == "Office")
+        );
+        // Another printer is asked about in turn, and a late answer for the
+        // first one is not taken for its.
+        app.apply(Action::PickPrinter("Attic".into()), &ctx);
+        assert!(
+            matches!(commands.try_recv(), Ok(Command::DescribePrinter(name)) if name == "Attic")
+        );
+        let described = |printer: &str, colour| Event::PrinterReady {
+            printer: printer.into(),
+            abilities: crate::printing::Abilities {
+                colour,
+                two_sided: true,
+                papers: Vec::new(),
+            },
+        };
+        app.apply_backend_event(described("Office", true), true);
+        assert!(app.print.as_ref().unwrap().abilities.is_none());
+        app.apply_backend_event(described("Attic", false), true);
+        assert!(!app.print.as_ref().unwrap().options.colour);
+
+        // Turning to the second page draws it; there is no third.
+        app.apply(Action::ShowPrintPage(2), &ctx);
+        assert!(commands.try_recv().is_err());
+        app.apply(Action::ShowPrintPage(1), &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::DrawPrintPage { path, index: 1 }) if path == photo
+        ));
+
+        let options = &mut app.print.as_mut().unwrap().options;
+        options.copies = 3;
+        options.sides = crate::printing::Sides::LongEdge;
         app.apply(Action::StartPrint, &ctx);
         assert!(app.dialog.is_none() && app.print.is_none());
         assert!(matches!(
             commands.try_recv(),
-            Ok(Command::PrintPages { path, printer, copies: 3 })
-                if path == photo && printer == "Attic"
+            Ok(Command::PrintPages { path, printer, options })
+                if path == photo && printer == "Attic" && options.copies == 3 && !options.colour
         ));
         app.apply(Action::StartPrint, &ctx);
         assert!(
@@ -24400,10 +24507,9 @@ mod tests {
         app.apply(open(&letter), &ctx);
         app.apply_backend_event(Event::PrintReady { path: letter, plan }, true);
         let request = app.print.as_ref().unwrap();
-        assert_eq!(
-            (request.printer.as_deref(), request.copies),
-            (Some("Attic"), 1)
-        );
+        assert_eq!(request.printer.as_deref(), Some("Attic"));
+        assert_eq!(request.options.copies, 1);
+        assert_eq!(request.options.sides, crate::printing::Sides::LongEdge);
         app.apply(Action::CloseDialog, &ctx);
         assert!(app.print.is_none());
 

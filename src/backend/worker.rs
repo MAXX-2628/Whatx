@@ -9824,16 +9824,35 @@ impl Worker {
                     waker.wake();
                 });
             }
+            Command::DescribePrinter(printer) => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                tokio::task::spawn_blocking(move || {
+                    let abilities = crate::printing::abilities(&printer);
+                    let _ = events.send(Event::PrinterReady { printer, abilities });
+                    waker.wake();
+                });
+            }
+            Command::DrawPrintPage { path, index } => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                tokio::task::spawn_blocking(move || {
+                    if let Some(page) = crate::printing::page(&path, index) {
+                        let _ = events.send(Event::PrintPageReady { path, index, page });
+                        waker.wake();
+                    }
+                });
+            }
             Command::PrintPages {
                 path,
                 printer,
-                copies,
+                options,
             } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
                 let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
-                    let event = match crate::printing::print(&path, &printer, copies) {
+                    let event = match crate::printing::print(&path, &printer, &options) {
                         Ok(true) => Event::Info(
                             crate::i18n::gettext(locale, "Sent to {printer}")
                                 .replace("{printer}", &printer),

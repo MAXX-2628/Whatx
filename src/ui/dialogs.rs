@@ -79,10 +79,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     420.0_f32.min((ui.ctx().content_rect().width() - 64.0).max(180.0))
                 }
                 Dialog::Labels => 460.0,
+                Dialog::Print { .. } => super::print::width(app, ui.ctx().content_rect().width()),
                 Dialog::AddGroupMembers(_) => 420.0,
                 Dialog::ConfirmResetInviteLink(_)
                 | Dialog::ConfirmRemoveMember { .. }
-                | Dialog::Print { .. }
                 | Dialog::ConfirmCallWithoutProxy { .. }
                 | Dialog::ConfirmJoinCallLink { .. } => 380.0,
             });

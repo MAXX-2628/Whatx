@@ -966,11 +966,18 @@ pub enum Command {
     /// Reads a downloaded attachment for the print window, off the interface
     /// thread; `Event::PrintReady` answers.
     PreparePrint(PathBuf),
-    /// Prints every page of a photo or PDF on a printer.
+    /// Asks what a printer can do; `Event::PrinterReady` answers.
+    DescribePrinter(String),
+    /// Draws a page for the print window; `Event::PrintPageReady` answers.
+    DrawPrintPage {
+        path: PathBuf,
+        index: u32,
+    },
+    /// Prints a photo or PDF on a printer.
     PrintPages {
         path: PathBuf,
         printer: String,
-        copies: u16,
+        options: crate::printing::Options,
     },
     /// Has an attachment's own application print it, or opens it to be
     /// printed from there.
@@ -1978,6 +1985,15 @@ pub enum Event {
     PrintReady {
         path: PathBuf,
         plan: crate::printing::Plan,
+    },
+    PrinterReady {
+        printer: String,
+        abilities: crate::printing::Abilities,
+    },
+    PrintPageReady {
+        path: PathBuf,
+        index: u32,
+        page: crate::printing::Page,
     },
     /// Informational toast message.
     Info(String),

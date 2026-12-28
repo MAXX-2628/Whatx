@@ -4240,6 +4240,10 @@ pub enum Action {
         path: PathBuf,
         name: String,
     },
+    /// Chooses the printer in the print window.
+    PickPrinter(String),
+    /// Shows another page of the file in the print window, counted from 0.
+    ShowPrintPage(u32),
     /// Prints the file in the print window as chosen there.
     StartPrint,
     /// Opens ZapFast's log, or shows it in its folder when no application

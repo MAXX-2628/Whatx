@@ -1658,7 +1658,8 @@ fn animated_sticker_sample(app: &mut App) {
     app.stickers = animated.into_iter().chain(app.stickers.clone()).collect();
 }
 
-/// A synthetic page of text for the print window: grey lines on white.
+/// A synthetic page of text for the print window: grey lines on white, under a
+/// blue heading.
 fn printed_page() -> crate::model::DecodedImage {
     let (width, height) = (420, 594);
     let mut bytes = vec![255; width * height * 4];
@@ -1668,7 +1669,7 @@ fn printed_page() -> crate::model::DecodedImage {
         let end = if row % 6 == 3 { width / 2 } else { width - 48 };
         for x in 48..if line { end } else { 48 } {
             let at = (y * width + x) * 4;
-            bytes[at..at + 3].fill(if row == 3 { 60 } else { 170 });
+            bytes[at..at + 3].copy_from_slice(&if row == 3 { [20, 90, 200] } else { [170; 3] });
         }
     }
     crate::model::DecodedImage {
@@ -4260,9 +4261,14 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     ));
                 }
             }
-            "print" | "print-loading" | "print-elsewhere" | "print-no-printer"
+            "print"
+            | "print-landscape"
+            | "print-plain-printer"
+            | "print-loading"
+            | "print-elsewhere"
+            | "print-no-printer"
             | "print-service-off" => {
-                use crate::printing::{Plan, Printer};
+                use crate::printing::{Abilities, Page, Paper, Plan, Printer};
                 let name = if part == "print-elsewhere" {
                     "Travel budget.xlsx"
                 } else {
@@ -4279,12 +4285,35 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 };
                 let plan = |printers| Plan::Pages {
                     count: Some(3),
-                    first: Some(printed_page()),
+                    first: Some(Page {
+                        picture: printed_page(),
+                        size: Some((2100, 2970)),
+                    }),
                     printers,
                 };
                 let mut request = crate::app::PrintRequest::new(path.clone());
                 match part {
-                    "print" => request.ready(plan(listed(&printers)), None),
+                    "print" | "print-landscape" | "print-plain-printer" => {
+                        request.ready(plan(listed(&printers)), None);
+                        let able = part != "print-plain-printer";
+                        request.describe(Abilities {
+                            colour: able,
+                            two_sided: able,
+                            papers: [("A4", 2100, 2970), ("A5", 1480, 2100)]
+                                .map(|(name, width, height)| Paper {
+                                    id: name.into(),
+                                    name: name.into(),
+                                    size: (width, height),
+                                    default: name == "A4",
+                                })
+                                .into(),
+                        });
+                        if part == "print-landscape" {
+                            request.options.orientation = crate::printing::Orientation::Landscape;
+                            request.options.sides = crate::printing::Sides::LongEdge;
+                            request.options.colour = false;
+                        }
+                    }
                     "print-no-printer" => request.ready(plan(listed(&[])), None),
                     "print-service-off" => request.ready(plan(None), None),
                     "print-elsewhere" => request.ready(Plan::Elsewhere, None),
@@ -12629,6 +12658,8 @@ mod tests {
             "toasts",
             "delete-chat",
             "print",
+            "print-landscape",
+            "print-plain-printer",
             "print-loading",
             "print-elsewhere",
             "print-no-printer",
