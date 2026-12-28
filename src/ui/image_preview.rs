@@ -111,8 +111,23 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             // chrome sits inside headers.
             if theme::chrome_in_headers(ui.ctx()) {
                 super::titlebar_drag(ui, header_rect);
+            } else if ui
+                .interact(
+                    header_rect,
+                    egui::Id::unique("viewer-move-window"),
+                    Sense::DRAG,
+                )
+                .drag_started_by(egui::PointerButton::Primary)
+            {
+                // The desktop's title bar is away meanwhile.
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
             }
-            let room = super::caption_room(ui.ctx(), header_rect, 0.0);
+            // Only macOS keeps its buttons over a picture.
+            let room = if cfg!(target_os = "macos") {
+                super::caption_room(ui.ctx(), header_rect, 0.0)
+            } else {
+                super::CaptionRoom::default()
+            };
             let beside = |room: f32| if room > 0.0 { room + CAPTION_GAP } else { 0.0 };
             let left_inset = if theme::macos_chrome(ui.ctx()) {
                 theme::traffic_light_inset(ui.ctx()).max(14.0)
@@ -391,22 +406,31 @@ fn header(
     // The actions are laid out from the end first, and the title
     // takes what is left of the row, truncated: a long chat name used to
     // run under the icons.
+    let rtl = app.locale.rtl();
+    let mut row = ui.new_child(
+        UiBuilder::new()
+            .max_rect(ui.available_rect_before_wrap())
+            .layout(super::mirror::start_to_end(rtl, Align::Center)),
+    );
+    let ui = &mut row;
+    // Back, at the start: a cross at the end sat beside the window's own, or
+    // right under it, and one closes the picture and the other ZapFast.
+    if theme::icon_button(
+        ui,
+        super::mirror::icon(Icon::ArrowLeft, rtl),
+        18.0,
+        palette.secondary,
+        palette.text,
+        crate::i18n::gettext(app.locale, "Close preview (Esc)").as_ref(),
+    )
+    .clicked()
+    {
+        actions.push(Action::CloseImagePreview);
+    }
     ui.allocate_ui_with_layout(
         ui.available_size(),
-        super::mirror::end_to_start(app.locale.rtl(), Align::Center),
+        super::mirror::end_to_start(rtl, Align::Center),
         |ui| {
-            if theme::icon_button(
-                ui,
-                Icon::X,
-                18.0,
-                palette.secondary,
-                palette.text,
-                crate::i18n::gettext(app.locale, "Close preview (Esc)").as_ref(),
-            )
-            .clicked()
-            {
-                actions.push(Action::CloseImagePreview);
-            }
             if let Some(path) = preview.path() {
                 if theme::icon_button(
                     ui,
@@ -621,6 +645,10 @@ fn header(
             // Last, so it takes what the actions left, scrolling if it needs
             // more rather than drawn under them.
             ui.with_layout(super::mirror::from_start(ui, Align::Center), |ui| {
+                // Less than a letter or two would only be a stray mark.
+                if ui.available_width() < 24.0 {
+                    return;
+                }
                 crate::ui::widgets::scrolling_text(
                     ui,
                     &title,
@@ -3742,6 +3770,12 @@ mod tests {
         );
 
         let close_rect = node_rect(&output, "Close preview (Esc)");
+        // Back comes before the title, away from the window's own close
+        // button on Windows and Linux.
+        assert!(
+            close_rect.left() >= lights - 0.5 && close_rect.right() <= title_rect.left(),
+            "back ({close_rect:?}) starts the header, before the title ({title_rect:?})"
+        );
         assert!(
             (close_rect.center().y - header_rect.center().y).abs() <= 2.0,
             "header close button ({close_rect:?}) must be vertically centered in header ({header_rect:?})"

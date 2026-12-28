@@ -1074,6 +1074,10 @@ fn window_chrome(app: &App, ui: &mut egui::Ui) {
     if !fastframe_titlebar::enabled() {
         return;
     }
+    if app.viewer_covers_window() {
+        fastframe_titlebar::resize(ui);
+        return;
+    }
     let palette = app.palette;
     let style = fastframe_titlebar::Style {
         // GNOME's round buttons carry the text colour on the hover surface;

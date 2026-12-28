@@ -660,8 +660,11 @@ Very large sources may keep a placeholder in the strip to limit memory use. In a
 group the header names the sender before the group’s own name, so an album that
 mixes several people’s pictures says who sent the one on screen; a one-to-one
 chat keeps its person’s name. The header replies, reacts, forwards, saves or
-downloads, and shows the message in the chat. A click on the
-empty space around the picture, at any zoom, or Escape, closes the viewer. It also closes
+downloads, and shows the message in the chat. The arrow at
+the start of the header, a click on the empty space around the picture, at any
+zoom, or Escape, closes the viewer. On Windows and Linux the window's own
+minimize, maximize and close buttons are away until then, and dragging the
+header moves the window. It also closes
 when its chat is removed, becomes locked outside the unlocked folder, or when
 you close the locked folder. **Save as…** in a downloaded attachment's
 right-click menu keeps a copy wherever you choose: it starts in your

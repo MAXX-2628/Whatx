@@ -973,6 +973,8 @@ pub struct App {
     pauses_media: bool,
     /// Image currently shown in the native preview.
     pub image_preview: Option<PreviewState>,
+    /// The desktop's title bar is off while a picture covers the window.
+    titlebar_hidden: bool,
     /// The motion photo whose clip plays over it: its chat and message.
     pub motion_playing: Option<(ChatId, String)>,
     /// Sticker currently shown large.
@@ -2191,6 +2193,7 @@ impl App {
             media_hold: None,
             pauses_media: false,
             image_preview: None,
+            titlebar_hidden: false,
             motion_playing: None,
             sticker_view: None,
             viewer_media: Vec::new(),
@@ -3590,6 +3593,8 @@ impl App {
 
     /// Initializes a newly created window.
     pub fn attach(&mut self, ctx: &egui::Context) {
+        // A new window comes with its title bar.
+        self.titlebar_hidden = false;
         // Texture handles belong to the window's egui context. Keep the
         // underlying pictures and recreate handles for the new window.
         self.call_local_texture = None;
@@ -14775,6 +14780,29 @@ impl App {
         }
     }
 
+    /// Whether the picture viewer is what the window shows. Its own controls
+    /// are then the only ones: the window's buttons beside or above them read
+    /// as one confusing row.
+    pub fn viewer_covers_window(&self) -> bool {
+        self.image_preview.is_some()
+            && self.is_linked()
+            && !self.app_lock.is_locked()
+            && (self.call.is_none() || self.call_surface_hidden)
+    }
+
+    /// Takes the desktop's title bar away while the picture viewer covers the
+    /// window, and puts it back after. ZapFast's own buttons are left out where
+    /// they are drawn, and macOS keeps its traffic lights.
+    fn show_titlebar(&mut self, ctx: &egui::Context) {
+        let hide = self.viewer_covers_window()
+            && !fastframe_titlebar::enabled()
+            && !cfg!(target_os = "macos");
+        if hide != self.titlebar_hidden {
+            self.titlebar_hidden = hide;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(!hide));
+        }
+    }
+
     pub fn frame_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let ctx = &ctx;
@@ -14798,6 +14826,7 @@ impl App {
         }
         let _cursor_style = crate::motion::idle_text_cursor(ui, user_input);
         let locked = self.app_lock.is_locked();
+        self.show_titlebar(ctx);
         // Behind the lock screen nobody is reading; unlocking counts as
         // coming back to the window.
         let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true)) && !locked;

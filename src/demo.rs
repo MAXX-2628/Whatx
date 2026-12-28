@@ -13167,8 +13167,7 @@ mod tests {
             ("offline", wide),
             ("offline,empty", wide),
             ("offline,settings", wide),
-            ("preview", wide),
-            ("preview-group", wide),
+            // The picture viewer is not here: the buttons are away while it is open.
             ("crop", wide),
             ("picture-marks", wide),
             ("picture-marks", narrow),
@@ -31028,6 +31027,36 @@ mod tests {
                 pair[1]
             );
         }
+    }
+
+    /// The desktop's title bar goes once when a picture opens and comes back
+    /// once when it closes.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_title_bar_is_away_while_a_picture_is_open() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let frame = |app: &mut App| -> Vec<bool> {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.frame_ui(ui));
+            output.textures_delta.clear();
+            output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .iter()
+                .filter_map(|command| match command {
+                    egui::ViewportCommand::Decorations(shown) => Some(*shown),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(frame(&mut app).is_empty(), "the window came with it");
+        apply_flags(&mut app, Some("preview"));
+        assert!(app.image_preview.is_some());
+        assert_eq!(frame(&mut app), [false]);
+        assert!(frame(&mut app).is_empty(), "asked once");
+        app.image_preview = None;
+        assert_eq!(frame(&mut app), [true]);
+        assert!(frame(&mut app).is_empty(), "asked once");
     }
 
     /// The hint under the composer is cut short in a narrow pane, clear of
