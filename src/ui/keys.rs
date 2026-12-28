@@ -972,6 +972,17 @@ fn preview_keys(app: &mut App, ctx: &egui::Context) {
         if input.consume_key(Modifiers::NONE, Key::Escape) {
             actions.push(Action::CloseImagePreview);
         }
+        if input.consume_key(Modifiers::COMMAND, Key::P)
+            && let Some(preview) = &app.image_preview
+            && !preview.shows_video(&app.viewer_media)
+            && let Some(path) = preview.path()
+        {
+            actions.push(Action::PrintFile {
+                chat: preview.chat().to_owned(),
+                path: path.to_owned(),
+                name: String::new(),
+            });
+        }
         if input.events.iter().any(is_copy_event)
             && let Some(preview) = &app.image_preview
             && let Some(action) = if preview.shows_video(&app.viewer_media) {
@@ -2210,8 +2221,26 @@ mod tests {
             ))]
         );
 
+        let key_print = || {
+            vec![egui::Event::Key {
+                key: Key::P,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            }]
+        };
+        app.actions.clear();
+        send_events(&mut app, &ctx, key_print());
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::PrintFile { path, .. }] if path == std::path::Path::new("/cache/photo.png")
+        ));
+
         app.actions.clear();
         app.image_preview = showing("/cache/clip.mp4", "m2");
+        send_events(&mut app, &ctx, key_print());
+        assert!(app.actions.is_empty(), "a clip does not print");
         send_events(&mut app, &ctx, key_copy());
         assert_eq!(
             app.actions.as_slice(),

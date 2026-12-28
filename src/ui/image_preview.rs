@@ -1187,11 +1187,12 @@ fn still(
                                 egui::Color32::WHITE,
                             );
                         }
-                        // The same three actions the header offers, on the
-                        // picture itself: copy it, save it, or hand it to
-                        // another app.
+                        // The actions the header offers, on the picture itself:
+                        // copy it, save it, or hand it to another app. Also
+                        // print it, as Ctrl+P does.
                         let copy_label = crate::i18n::gettext(app.locale, "Copy image");
                         let save_label = crate::i18n::gettext(app.locale, "Save as…");
+                        let print_label = crate::i18n::gettext(app.locale, "Print…");
                         let open_label = crate::i18n::gettext(app.locale, "Open in another app");
                         fastframe_ui::Menu::new().min_width(180.0).show_context(
                             &image_response,
@@ -1201,6 +1202,15 @@ fn still(
                                 }
                                 if crate::ui::menu::item(ui, Some(Icon::Download), &save_label) {
                                     app.actions.push(Action::SaveAttachmentAs {
+                                        path: path.to_owned(),
+                                        name: save_name(path, false, sent, "image.png"),
+                                    });
+                                }
+                                if crate::safety::printable(path).is_some()
+                                    && crate::ui::menu::item(ui, Some(Icon::Printer), &print_label)
+                                {
+                                    app.actions.push(Action::PrintFile {
+                                        chat: preview.chat().to_owned(),
                                         path: path.to_owned(),
                                         name: save_name(path, false, sent, "image.png"),
                                     });

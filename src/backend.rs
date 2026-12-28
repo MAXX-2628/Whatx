@@ -963,6 +963,18 @@ pub enum Command {
     /// Opens the log, or shows it in its folder, off the interface thread;
     /// only a failure reports back.
     OpenLog(PathBuf),
+    /// Reads a downloaded attachment for the print window, off the interface
+    /// thread; `Event::PrintReady` answers.
+    PreparePrint(PathBuf),
+    /// Prints every page of a photo or PDF on a printer.
+    PrintPages {
+        path: PathBuf,
+        printer: String,
+        copies: u16,
+    },
+    /// Has an attachment's own application print it, or opens it to be
+    /// printed from there.
+    PrintElsewhere(PathBuf),
     /// Shows a downloaded attachment in its folder off the interface thread.
     ShowFileInFolder {
         chat: ChatId,
@@ -1961,6 +1973,11 @@ pub enum Event {
         /// Whose picture `remote` is on a group call, by chat id; `None` for the peer of a
         /// one-to-one call.
         from: Option<String>,
+    },
+    /// How the file of the print window can be printed.
+    PrintReady {
+        path: PathBuf,
+        plan: crate::printing::Plan,
     },
     /// Informational toast message.
     Info(String),

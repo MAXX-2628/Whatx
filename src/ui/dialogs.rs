@@ -82,6 +82,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::AddGroupMembers(_) => 420.0,
                 Dialog::ConfirmResetInviteLink(_)
                 | Dialog::ConfirmRemoveMember { .. }
+                | Dialog::Print { .. }
                 | Dialog::ConfirmCallWithoutProxy { .. }
                 | Dialog::ConfirmJoinCallLink { .. } => 380.0,
             });
@@ -158,6 +159,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmRemoveMember { chat, member } => {
                     confirm_remove_member(app, ui, &chat, &member)
                 }
+                Dialog::Print { name, .. } => super::print::show(app, ui, &name),
                 Dialog::ConfirmCallWithoutProxy { chat, video, proxy } => {
                     confirm_call_without_proxy(app, ui, chat, video, proxy)
                 }
@@ -1271,7 +1273,7 @@ pub(crate) fn forwardable(chat: &crate::model::Chat) -> bool {
     chat.can_send() && !chat.locked
 }
 
-fn title(ui: &mut egui::Ui, app: &mut App, label: &str) {
+pub(super) fn title(ui: &mut egui::Ui, app: &mut App, label: &str) {
     let palette = app.palette;
     ui.horizontal(|ui| {
         theme::text(ui, label, theme::bold(18.0), palette.text);

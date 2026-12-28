@@ -90,6 +90,109 @@ pub fn open_or_reveal(locale: crate::i18n::Locale, path: &Path) -> Result<(), St
     })
 }
 
+/// How a request to print ended.
+#[derive(Debug, PartialEq)]
+pub enum Printed {
+    /// The system took the file: a picture's print window, or a document's
+    /// application, is dealing with it.
+    Handed,
+    /// Nothing prints this kind of file by itself, so it was opened for the
+    /// reader to print from there.
+    Opened,
+}
+
+/// Whether printing a document may put it on paper without asking anything
+/// more. Windows' print command for a document usually goes straight to the
+/// default printer; elsewhere the file is only opened.
+pub const PRINTS_DOCUMENTS_AT_ONCE: bool = cfg!(target_os = "windows");
+
+/// Prints `path` through the system or, where it has no way to print that kind
+/// of file, opens it in its default application. Call it off the interface
+/// thread. The caller has checked the file with [`crate::safety::printable`].
+pub fn print(path: &Path) -> Result<Printed, String> {
+    #[cfg(target_os = "windows")]
+    let print = || windows_print::print(path);
+    // Neither the desktops on Linux nor macOS have a print command for any
+    // kind of file that asks for a printer first.
+    #[cfg(not(target_os = "windows"))]
+    let print = || Err("no print command".to_owned());
+    print_or_open(print, || {
+        open::that_detached(path).map_err(|error| error.to_string())
+    })
+}
+
+fn print_or_open(
+    print: impl FnOnce() -> Result<(), String>,
+    open: impl FnOnce() -> Result<(), String>,
+) -> Result<Printed, String> {
+    match print() {
+        Ok(()) => Ok(Printed::Handed),
+        Err(error) => {
+            log::info!("opening a file to print it from its application: {error}");
+            open().map(|()| Printed::Opened)
+        }
+    }
+}
+
+#[cfg(test)]
+mod print_tests {
+    use super::{Printed, print_or_open};
+
+    #[test]
+    fn a_file_the_system_cannot_print_opens_instead() {
+        let no = || Err("no".to_owned());
+        assert_eq!(
+            print_or_open(|| Ok(()), || panic!("printed already")),
+            Ok(Printed::Handed)
+        );
+        assert_eq!(print_or_open(no, || Ok(())), Ok(Printed::Opened));
+        assert_eq!(print_or_open(no, no), Err("no".to_owned()));
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows_print {
+    use windows::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
+    use windows::Win32::UI::Shell::{
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+
+    /// Runs the shell's print command for the file, on a thread of its own:
+    /// the shell needs COM set up its way there.
+    pub(super) fn print(path: &std::path::Path) -> Result<(), String> {
+        let file = HSTRING::from(path);
+        std::thread::spawn(move || {
+            // SAFETY: balanced below when it succeeded.
+            let com =
+                unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+            let mut request = SHELLEXECUTEINFOW {
+                cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+                // The thread ends right after, so the shell must be done by
+                // the time it returns.
+                fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+                lpVerb: w!("print"),
+                lpFile: PCWSTR(file.as_ptr()),
+                nShow: SW_SHOWNORMAL.0,
+                ..Default::default()
+            };
+            // SAFETY: `request` and the strings it points to outlive the call.
+            let result = unsafe { ShellExecuteExW(&raw mut request) };
+            if com.is_ok() {
+                // SAFETY: matches the successful call above, on the same thread.
+                unsafe { CoUninitialize() };
+            }
+            // Only the code: the message could name the file.
+            result.map_err(|error| format!("{:?}", error.code()))
+        })
+        .join()
+        .map_err(|_| "the print command failed".to_owned())?
+    }
+}
+
 type Attempt<'a> = Box<dyn Fn() -> Result<(), String> + 'a>;
 
 /// Runs the attempts in order and stops at the first that works; if none

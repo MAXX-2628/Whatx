@@ -627,6 +627,46 @@ struct DropHover {
     opened: bool,
 }
 
+/// A file in the print window, and what is chosen there.
+pub struct PrintRequest {
+    pub path: PathBuf,
+    /// `None` while the file is being read.
+    pub plan: Option<crate::printing::Plan>,
+    /// The first page on the GPU, made by the window when it first draws it.
+    pub page: Option<egui::TextureHandle>,
+    /// `None` where there is no printer.
+    pub printer: Option<String>,
+    pub copies: u16,
+}
+
+impl PrintRequest {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            plan: None,
+            page: None,
+            printer: None,
+            copies: 1,
+        }
+    }
+
+    /// Takes the plan, and offers the printer used `last`, else the default.
+    pub(crate) fn ready(&mut self, plan: crate::printing::Plan, last: Option<&str>) {
+        if let crate::printing::Plan::Pages {
+            printers: Some(printers),
+            ..
+        } = &plan
+        {
+            self.printer = printers
+                .iter()
+                .find(|printer| Some(printer.name.as_str()) == last)
+                .or_else(|| printers.first())
+                .map(|printer| printer.name.clone());
+        }
+        self.plan = Some(plan);
+    }
+}
+
 pub struct App {
     pub dirs: AppDirs,
     pub settings: Settings,
@@ -789,6 +829,10 @@ pub struct App {
     pub message_receipts: Option<crate::model::MessageReceipts>,
     /// The group message the backend is following receipts for.
     pub(crate) receipts_watch: Option<(ChatId, String)>,
+    /// The file in the print window, and what is chosen there.
+    pub print: Option<PrintRequest>,
+    /// The printer last used, offered first until ZapFast quits.
+    last_printer: Option<String>,
     /// The group invite link being previewed or joined.
     pub invite: Option<crate::model::GroupInvite>,
     /// Where the unread messages began when the open chat was opened.
@@ -2068,6 +2112,8 @@ impl App {
             chat_lock_check: Default::default(),
             message_receipts: None,
             receipts_watch: None,
+            print: None,
+            last_printer: None,
             invite: None,
             unread_divider: None,
             selection: None,
@@ -3731,7 +3777,7 @@ impl App {
             ) if chat == id
         ) || matches!(
             &self.dialog,
-            Some(Dialog::Forward { chat, .. } | Dialog::ConfirmDeleteMessage { chat, .. } | Dialog::ConfirmDeleteSelection { chat, .. })
+            Some(Dialog::Forward { chat, .. } | Dialog::ConfirmDeleteMessage { chat, .. } | Dialog::ConfirmDeleteSelection { chat, .. } | Dialog::Print { chat, .. })
                 if chat == id
         ) {
             self.dialog = None;
@@ -6401,6 +6447,12 @@ impl App {
                         name,
                         dismiss_dialog: false,
                     });
+                }
+            }
+            Event::PrintReady { path, plan } => {
+                // The window may be closed, or show another file, by now.
+                if let Some(request) = self.print.as_mut().filter(|print| print.path == path) {
+                    request.ready(plan, self.last_printer.as_deref());
                 }
             }
             Event::Info(message) => self.toast(message),
@@ -10410,6 +10462,45 @@ impl App {
             Action::OpenFile(path) => self.open_in_another_app(path, |path| {
                 open::that_detached(path).map_err(|error| error.to_string())
             }),
+            Action::PrintFile { chat, path, name } => {
+                if crate::safety::printable(&path).is_none() {
+                    return;
+                }
+                if matches!(path.try_exists(), Ok(false)) {
+                    self.attachment_missing(path);
+                    return;
+                }
+                // The viewer draws over dialogs, so it goes first.
+                if self.image_preview.is_some() {
+                    self.apply(Action::CloseImagePreview, ctx);
+                }
+                self.print = Some(PrintRequest::new(path.clone()));
+                self.backend.send(Command::PreparePrint(path.clone()));
+                self.dialog = Some(Dialog::Print { chat, path, name });
+            }
+            Action::StartPrint => {
+                self.dialog = None;
+                let Some(request) = self.print.take() else {
+                    return;
+                };
+                match request.plan {
+                    Some(crate::printing::Plan::Pages { .. }) => {
+                        let Some(printer) = request.printer else {
+                            return;
+                        };
+                        self.last_printer = Some(printer.clone());
+                        self.backend.send(Command::PrintPages {
+                            path: request.path,
+                            printer,
+                            copies: request.copies,
+                        });
+                    }
+                    Some(crate::printing::Plan::Elsewhere) => {
+                        self.backend.send(Command::PrintElsewhere(request.path));
+                    }
+                    None => {}
+                }
+            }
             Action::OpenLog(path) => self.backend.send(Command::OpenLog(path)),
             Action::ExportChat {
                 chat,
@@ -11736,6 +11827,7 @@ impl App {
                     None
                 };
                 self.invite = None;
+                self.print = None;
                 self.send_contact_picked = None;
                 self.forward_search.clear();
                 self.forward_titles.borrow_mut().clear();
@@ -24236,6 +24328,94 @@ mod tests {
 
     /// #662: a file that is gone is not a safety question, and its folder
     /// would not help. The bubble gets its download control back.
+    /// Printing asks for the printer first, and sends the choice once. Only
+    /// pictures and documents get that far, and a file that is gone says so.
+    #[test]
+    fn the_print_window_prints_what_was_chosen() {
+        use crate::printing::{Plan, Printer};
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let (backend, mut commands, _events) = Backend::recording_with_events();
+        app.backend = backend;
+        let folder = tempfile::tempdir().unwrap();
+        let file = |name: &str| {
+            let path = folder.path().join(name);
+            std::fs::write(&path, b"synthetic").unwrap();
+            path
+        };
+        let open = |path: &PathBuf| Action::PrintFile {
+            chat: "1@s.whatsapp.net".into(),
+            path: path.clone(),
+            name: String::new(),
+        };
+        let printer = |name: &str, default| Printer {
+            name: name.into(),
+            default,
+        };
+        let plan = Plan::Pages {
+            count: Some(2),
+            first: None,
+            printers: Some(vec![printer("Office", true), printer("Attic", false)]),
+        };
+
+        let photo = file("photo.jpg");
+        app.apply(open(&photo), &ctx);
+        assert!(matches!(commands.try_recv(), Ok(Command::PreparePrint(path)) if path == photo));
+        // An answer about another file changes nothing.
+        let other = folder.path().join("other.jpg");
+        app.apply_backend_event(
+            Event::PrintReady {
+                path: other,
+                plan: Plan::Elsewhere,
+            },
+            true,
+        );
+        assert!(app.print.as_ref().unwrap().plan.is_none());
+        app.apply_backend_event(
+            Event::PrintReady {
+                path: photo.clone(),
+                plan: plan.clone(),
+            },
+            true,
+        );
+        let request = app.print.as_mut().unwrap();
+        assert_eq!(request.printer.as_deref(), Some("Office"));
+        request.printer = Some("Attic".into());
+        request.copies = 3;
+        app.apply(Action::StartPrint, &ctx);
+        assert!(app.dialog.is_none() && app.print.is_none());
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::PrintPages { path, printer, copies: 3 })
+                if path == photo && printer == "Attic"
+        ));
+        app.apply(Action::StartPrint, &ctx);
+        assert!(
+            commands.try_recv().is_err(),
+            "a second click prints nothing"
+        );
+
+        // The next file starts on the printer just used, with one copy.
+        let letter = file("letter.pdf");
+        app.apply(open(&letter), &ctx);
+        app.apply_backend_event(Event::PrintReady { path: letter, plan }, true);
+        let request = app.print.as_ref().unwrap();
+        assert_eq!(
+            (request.printer.as_deref(), request.copies),
+            (Some("Attic"), 1)
+        );
+        app.apply(Action::CloseDialog, &ctx);
+        assert!(app.print.is_none());
+
+        while commands.try_recv().is_ok() {}
+        app.apply(open(&file("program.exe")), &ctx);
+        assert!(app.dialog.is_none() && app.toasts.is_empty());
+        app.apply(open(&folder.path().join("gone.pdf")), &ctx);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.toasts.len(), 1);
+        assert!(commands.try_recv().is_err());
+    }
+
     #[test]
     fn opening_a_missing_attachment_says_so_and_asks_to_mend_it() {
         let ctx = egui::Context::default();

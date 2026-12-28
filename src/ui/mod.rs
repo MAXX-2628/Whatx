@@ -30,6 +30,7 @@ pub(crate) mod overlay;
 pub mod pane;
 pub mod picker;
 pub mod polls;
+mod print;
 pub mod rail;
 pub mod settings;
 pub mod update;

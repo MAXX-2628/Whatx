@@ -1658,6 +1658,26 @@ fn animated_sticker_sample(app: &mut App) {
     app.stickers = animated.into_iter().chain(app.stickers.clone()).collect();
 }
 
+/// A synthetic page of text for the print window: grey lines on white.
+fn printed_page() -> crate::model::DecodedImage {
+    let (width, height) = (420, 594);
+    let mut bytes = vec![255; width * height * 4];
+    for y in 0..height {
+        let row = y / 18;
+        let line = (3..30).contains(&row) && row % 6 != 4 && (5..11).contains(&(y % 18));
+        let end = if row % 6 == 3 { width / 2 } else { width - 48 };
+        for x in 48..if line { end } else { 48 } {
+            let at = (y * width + x) * 4;
+            bytes[at..at + 3].fill(if row == 3 { 60 } else { 170 });
+        }
+    }
+    crate::model::DecodedImage {
+        width,
+        height,
+        bytes,
+    }
+}
+
 /// Applies the UI state selected by `--demo-page`.
 fn interactive_sample(app: &mut App, with_image: bool) {
     use crate::model::{InteractiveButton, InteractiveCard};
@@ -4239,6 +4259,43 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         },
                     ));
                 }
+            }
+            "print" | "print-loading" | "print-elsewhere" | "print-no-printer"
+            | "print-service-off" => {
+                use crate::printing::{Plan, Printer};
+                let name = if part == "print-elsewhere" {
+                    "Travel budget.xlsx"
+                } else {
+                    "Trip itinerary.pdf"
+                };
+                let path = std::path::Path::new("/fixture").join(name);
+                let printers = [("Office LaserJet", true), ("Photo printer upstairs", false)];
+                let listed = |printers: &[(&str, bool)]| {
+                    let named = printers.iter().map(|(name, default)| Printer {
+                        name: (*name).to_owned(),
+                        default: *default,
+                    });
+                    Some(named.collect::<Vec<_>>())
+                };
+                let plan = |printers| Plan::Pages {
+                    count: Some(3),
+                    first: Some(printed_page()),
+                    printers,
+                };
+                let mut request = crate::app::PrintRequest::new(path.clone());
+                match part {
+                    "print" => request.ready(plan(listed(&printers)), None),
+                    "print-no-printer" => request.ready(plan(listed(&[])), None),
+                    "print-service-off" => request.ready(plan(None), None),
+                    "print-elsewhere" => request.ready(Plan::Elsewhere, None),
+                    _ => {}
+                }
+                app.print = Some(request);
+                app.dialog = app.open_chat.clone().map(|chat| Dialog::Print {
+                    chat,
+                    path,
+                    name: name.into(),
+                });
             }
             "clear-chat" => {
                 app.dialog = app.open_chat.clone().map(Dialog::ConfirmClearChat);
@@ -12571,6 +12628,11 @@ mod tests {
             "leave-channel",
             "toasts",
             "delete-chat",
+            "print",
+            "print-loading",
+            "print-elsewhere",
+            "print-no-printer",
+            "print-service-off",
             "clear-chat",
             "invite",
             "unread-divider",
@@ -24358,6 +24420,11 @@ mod tests {
                 copy.is_some(),
                 downloaded,
                 "Copy image only when downloaded"
+            );
+            assert_eq!(
+                nodes.iter().any(|(label, _, _)| label == "Print…"),
+                downloaded,
+                "Print only when downloaded"
             );
             let Some(pos) = copy else { continue };
             let press = |pressed| egui::Event::PointerButton {

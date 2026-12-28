@@ -8490,6 +8490,7 @@ fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
         gettext(locale, "Copy image"),
         gettext(locale, "Copy video"),
         gettext(locale, "Save as…"),
+        gettext(locale, "Print…"),
         gettext(locale, "Show in folder"),
         gettext(locale, "Downloading…"),
         gettext(locale, "Download"),
@@ -9124,6 +9125,20 @@ fn context_menu(
                     &crate::i18n::gettext(view.locale, "Save as…"),
                 ) {
                     actions.push(Action::SaveAttachmentAs {
+                        path: path.clone(),
+                        name: attachment_name(&message.content, message.timestamp, path),
+                    });
+                }
+                if can_print(&message.content, path)
+                    && widgets::menu_item(
+                        ui,
+                        &palette,
+                        Some(Icon::Printer),
+                        &crate::i18n::gettext(view.locale, "Print…"),
+                    )
+                {
+                    actions.push(Action::PrintFile {
+                        chat: chat.clone(),
                         path: path.clone(),
                         name: attachment_name(&message.content, message.timestamp, path),
                     });
@@ -14432,6 +14447,13 @@ fn selection_bar(app: &mut App, ui: &mut egui::Ui, chat: &str, selected: &[Strin
             app.actions.extend(actions);
         });
     });
+}
+
+/// Whether a message's menu offers to print its file: a photo or a document,
+/// not a sticker or a clip.
+fn can_print(content: &Content, path: &Path) -> bool {
+    (matches!(content, Content::Image { .. }) || content.document_name().is_some())
+        && crate::safety::printable(path).is_some()
 }
 
 /// The file name to suggest when saving an attachment: the sender's name for

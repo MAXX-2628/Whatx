@@ -2492,7 +2492,12 @@ fn combo_text_pos(ui: &egui::Ui, rect: egui::Rect, size: egui::Vec2) -> egui::Po
 }
 
 /// Theme filenames can contain emoji, so paint them through the shared line renderer.
-fn theme_option(ui: &mut egui::Ui, palette: &theme::Palette, text: &str, selected: bool) -> bool {
+pub(super) fn theme_option(
+    ui: &mut egui::Ui,
+    palette: &theme::Palette,
+    text: &str,
+    selected: bool,
+) -> bool {
     let response = ui.add(
         egui::Button::selectable(selected, " ").min_size(egui::vec2(ui.available_width(), 28.0)),
     );

@@ -668,7 +668,15 @@ Downloads folder, then in the folder you last saved to. A document keeps the
 name it was sent with. Anything else is offered a name with its kind and the
 time it was sent, such as `WhatsApp Audio 2026-08-06 at 20.07.49.ogg`, so saved
 files of one kind sort by date. One whose send time is unknown keeps the name
-ZapFast stored it under. **Show in folder** opens the attachment's folder and
+ZapFast stored it under. **Print…** opens the print window for a
+downloaded photo or document, as Ctrl+P (Cmd+P on macOS) does for the photo in
+the viewer: it shows the first page, the printers and the number of copies, and
+Enter prints. Photos (JPEG, PNG, WebP, GIF) and PDFs print from ZapFast itself,
+each page as large as fits the paper. On Windows, other documents, such as
+Word files, are printed by their own app on your default printer; where that
+is not possible, and for them on Linux and macOS, the file opens for you to
+print it from there. Linux and macOS print through CUPS (`lp`).
+**Show in folder** opens the attachment's folder and
 selects the file when the file manager supports it.
 
 A motion photo has a play button in its corner. Click it to download the short

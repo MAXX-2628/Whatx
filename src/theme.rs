@@ -973,6 +973,7 @@ fastframe_icons::icons! {
         PinOff => lucide "pin-off",
         Play => lucide "play",
         Plus => lucide "plus",
+        Printer => "printer",
         QrCode => "qr-code",
         Redo => "redo-2",
         Refresh => lucide "refresh-cw",

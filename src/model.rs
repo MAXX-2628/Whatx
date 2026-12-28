@@ -3709,6 +3709,13 @@ pub enum Dialog {
         chat: ChatId,
         member: ChatId,
     },
+    /// Prints a picture or document: its first page, the printer, and how
+    /// many copies. The choices are in `App::print`.
+    Print {
+        chat: ChatId,
+        path: PathBuf,
+        name: String,
+    },
     /// Asks before placing a call while a proxy is set: call audio and
     /// video travel over UDP straight to WhatsApp's relays, around it.
     ConfirmCallWithoutProxy {
@@ -4227,6 +4234,14 @@ pub enum Action {
     PreviewSticker(PathBuf),
     CloseStickerPreview,
     OpenFile(PathBuf),
+    /// Opens the print window for a downloaded picture or document.
+    PrintFile {
+        chat: ChatId,
+        path: PathBuf,
+        name: String,
+    },
+    /// Prints the file in the print window as chosen there.
+    StartPrint,
     /// Opens ZapFast's log, or shows it in its folder when no application
     /// takes it, and says so when neither works.
     OpenLog(PathBuf),

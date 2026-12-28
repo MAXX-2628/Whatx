@@ -9807,6 +9807,60 @@ impl Worker {
                     }
                 });
             }
+            Command::PreparePrint(path) => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                tokio::task::spawn_blocking(move || {
+                    let plan = crate::printing::prepare(&path);
+                    let _ = events.send(Event::PrintReady { path, plan });
+                    waker.wake();
+                });
+            }
+            Command::PrintPages {
+                path,
+                printer,
+                copies,
+            } => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                let locale = self.locale;
+                tokio::task::spawn_blocking(move || {
+                    let event = match crate::printing::print(&path, &printer, copies) {
+                        Ok(true) => Event::Info(
+                            crate::i18n::gettext(locale, "Sent to {printer}")
+                                .replace("{printer}", &printer),
+                        ),
+                        Ok(false) => return,
+                        Err(error) => Event::Error(
+                            crate::i18n::gettext(locale, "Could not print the file: {error}")
+                                .replace("{error}", &error),
+                        ),
+                    };
+                    let _ = events.send(event);
+                    waker.wake();
+                });
+            }
+            Command::PrintElsewhere(path) => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                let locale = self.locale;
+                tokio::task::spawn_blocking(move || {
+                    use crate::opener::Printed;
+                    let event = match crate::opener::print(&path) {
+                        Ok(Printed::Handed) => return,
+                        Ok(Printed::Opened) => Event::Info(
+                            crate::i18n::gettext(locale, "Print it from the app that opened")
+                                .into_owned(),
+                        ),
+                        Err(error) => Event::Error(
+                            crate::i18n::gettext(locale, "Could not print the file: {error}")
+                                .replace("{error}", &error),
+                        ),
+                    };
+                    let _ = events.send(event);
+                    waker.wake();
+                });
+            }
             Command::SaveAttachments { files } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();

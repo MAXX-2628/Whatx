@@ -257,9 +257,50 @@ pub fn can_open_attachment(path: &Path) -> bool {
     )
 }
 
+/// What a printable attachment is, which decides how it is printed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Printable {
+    Picture,
+    Document,
+}
+
+/// Whether an attachment can be printed. Always a kind of file that
+/// [`can_open_attachment`] accepts too, since printing starts its application.
+pub fn printable(path: &Path) -> Option<Printable> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    match extension.as_str() {
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" | "heif"
+        | "avif" => Some(Printable::Picture),
+        "pdf" | "txt" | "log" | "csv" | "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp"
+        | "rtf" => Some(Printable::Document),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_pictures_and_documents_that_may_be_opened_print() {
+        for (name, kind) in [
+            ("photo.JPG", Some(Printable::Picture)),
+            ("scan.webp", Some(Printable::Picture)),
+            ("invoice.pdf", Some(Printable::Document)),
+            ("letter.docx", Some(Printable::Document)),
+            ("clip.mp4", None),
+            ("voice.ogg", None),
+            ("invoice.pdf.exe", None),
+            ("macro.docm", None),
+            ("page.html", None),
+            ("script.bat", None),
+            ("README", None),
+        ] {
+            let path = Path::new(name);
+            assert_eq!(printable(path), kind, "{name}");
+            assert!(kind.is_none() || can_open_attachment(path), "{name}");
+        }
+    }
 
     #[test]
     fn file_names_cannot_hide_their_extension() {
